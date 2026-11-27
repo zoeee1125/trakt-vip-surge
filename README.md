@@ -1,45 +1,104 @@
-# trakt-vip-surge
+# Trakt VIP Unlock for Surge
 
-Trakt for iOS(iPhone/iPad App `tv.trakt.trakt`,3.15 實測)的 **Surge MITM 模組**。
-在資料層改寫 `apiz.trakt.tv` 的 API 回應,打開 VIP 狀態、關閉廣告、拉高用量上限、解鎖 Watch Now 串流來源。
+![Surge iOS](https://img.shields.io/badge/Surge-iOS%205.x-blue)
+![Trakt iOS](https://img.shields.io/badge/Trakt%20iOS-3.15-red)
+![License](https://img.shields.io/badge/license-MIT-green)
+![Platform](https://img.shields.io/badge/platform-iOS%20%7C%20iPadOS-lightgrey)
 
-**不動二進位、不重簽、不越獄**,app 升級也不會失效。
+用 Surge 的 MITM `http-response` script,在資料層改寫 Trakt iOS 的 API 回應,打開 VIP 狀態、關閉廣告、拉高用量上限、解鎖 Watch Now 串流來源。
 
-```
-[Rule]
-AND,((PROTOCOL,QUIC),(DOMAIN-SUFFIX,trakt.tv)),REJECT
-
-[Script]
-TraktSettings = type=http-response,pattern=^https?://apiz\.trakt\.tv/users/settings,requires-body=true,max-size=-1,script-path=trakt-vip.js
-...
-```
+| | |
+|---|---|
+| 動二進位 | 否 |
+| 重簽 IPA | 否 |
+| 越獄 | 否 |
+| app 升級後失效 | 否 |
 
 ---
 
-## 原理
+## Project Name and Description
 
-Trakt 的客戶端 VIP 狀態只有三個來源,全部都在 API 回應裡:
+**trakt-vip-surge** — Trakt for iOS(`tv.trakt.trakt`)的 Surge 模組。
 
-| 端點 | 關鍵欄位 | 免費帳號的值 |
+Trakt 的 VIP 狀態完全由 `apiz.trakt.tv` 的回應決定:`/users/settings` 裡的 `user.vip`、`account.display_ads`、`limits.*`,以及 `/younify/connections` 裡各串流來源的 `vip` 旗標。這個模組在 Surge 把回應交付給 app 之前改寫這些 JSON,app 看到的就是一個 VIP 帳號,因此徽章、廣告、額度、Watch Now 來源、upsell 畫面全部跟著變。
+
+因為只動資料層,不碰簽章,app 從 App Store 更新後模組照樣生效。
+
+---
+
+## Technology Stack
+
+| 層 | 技術 | 版本 / 備註 |
 |---|---|---|
-| `GET /users/settings?extended=browsing,sharing` | `user.vip` / `vip_ep` / `vip_og` / `vip_years` / `vip_veteran_*` | `false` / `0` / `null` |
-| `GET /users/settings?extended=browsing,sharing` | `account.display_ads` | `true` |
-| `GET /users/settings?extended=browsing,sharing` | `limits.*`(絕對額度,不是 `{current,free,vip}`) | `list.count: 8`、`watchlist.item_count: 1000` … |
-| `GET /younify/connections` | 10 個串流來源各自的 `vip` | 全部 `false` |
-| `POST /vip/apple/v2/verify`、`/vip/apple/sandbox/v2/verify` | 收據驗證,失敗會把 VIP 打回 false | — |
+| 攔截層 | Surge iOS, `http-response` script + MITM | iOS 5.x;`max-size=-1`、`requires-body=true` |
+| 傳輸層 | `PROTOCOL,QUIC` REJECT rule | 伺服器回 `alt-svc: h3=":443"`,QUIC 無法 MITM,需壓回 TCP |
+| 腳本語言 | JavaScript(ES5 語法) | 跑在 Surge 的 JSC / WebView 引擎,無 `let` / 箭頭函式 / template literal |
+| 設定格式 | Surge Profile DSL / Module | `#!name`、`#!desc`、`%APPEND%`、`[Rule]`、`[Script]`、`[MITM]` |
+| 目標 app | Trakt for iOS | `CFBundleIdentifier = tv.trakt.trakt`,3.15(build 1078),`MinimumOSVersion 18.6` |
+| 資料來源 | Trakt API | host `apiz.trakt.tv`,`trakt-api-version: 2` |
+| 驗證工具 | Node.js `vm` + HAR | 離線回放,不需手機 |
 
-`http-response` script 在 Surge 交付回應給 app 之前改寫 JSON,app 看到的就是 VIP 帳號。
-
-實測 API host 是 **`apiz.trakt.tv`**(`api.trakt.tv` 只是 binary 裡的舊字串,實機沒用到)。
+> 實測 host 是 `apiz.trakt.tv`。binary 裡的 `api.trakt.tv` 是舊字串,實機沒用到,所以模組不攔它。
 
 ---
 
-## 安裝
+## Project Architecture
 
-### 1. 放腳本(位置很重要)
+```
+┌──────────────┐   HTTPS    ┌───────────────────────────┐   HTTPS   ┌──────────────┐
+│  Trakt app   │ ─────────► │  Surge Network Extension  │ ────────► │ apiz.trakt.tv│
+│  (iOS)       │            │                           │           └──────────────┘
+│              │            │  1. MITM:解密 TLS         │
+│              │            │  2. pattern 比對 URL      │
+│              │            │  3. http-response script  │
+│              │ ◄───────── │     改寫 JSON body        │
+└──────────────┘  改寫後     └───────────────────────────┘
+                              QUIC 先被 REJECT,強制走 TCP
+```
 
-`.js` 必須放在 **Surge 的 profile 目錄**,和 `Surge.conf` 同一層。
-iOS 上是「檔案」App → `我的 iPhone/Surge/`,**不要**放進子目錄。
+### 為什麼要擋 QUIC
+
+Trakt 的 response 帶 `alt-svc: h3=":443"`。走 HTTP/3(QUIC)時 Surge 無法解密,script 不會執行。模組第一條規則把它擋掉,讓連線回落 HTTPS/TCP:
+
+```
+AND,((PROTOCOL,QUIC),(DOMAIN-SUFFIX,trakt.tv)),REJECT
+```
+
+### 改寫面
+
+| 端點 | 角色 | 免費帳號的值 |
+|---|---|---|
+| `GET /users/settings` | `user.vip` / `vip_ep` / `vip_og` / `vip_years` / `vip_veteran_*` | `false` / `0` / `null` |
+| `GET /users/settings` | `account.display_ads` | `true` |
+| `GET /users/settings` | `limits.*`(絕對額度,不是 `{current,free,vip}`) | `list.count: 8`、`watchlist.item_count: 1000` … |
+| `GET /younify/connections` | 10 個串流來源各自的 `vip` | 全部 `false` |
+| `POST /vip/apple/v2/verify`<br>`POST /vip/apple/sandbox/v2/verify` | 收據驗證,失敗會把 VIP 打回 false | `{"success":true,"vip":true}` |
+
+`limits` 這一層容易搞錯:settings 裡的 `limits` 是**免費額度的絕對值**,`{current, free, vip}` 三元組是另一支 `/v3/users/me/usage` 的 `UsageLimit` 型別,兩者都由腳本處理。
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- Surge iOS 5.x(需支援 `http-response` script 與 module)
+- Trakt for iOS 3.15 已登入
+- Surge CA 憑證已安裝並在「憑證信任設定」中開啟
+
+### 安裝(遠端版,推薦)
+
+Surge →「模組」→ 右上 `+` →「從 URL 安裝」:
+
+```
+https://raw.githubusercontent.com/zoeee1125/trakt-vip-surge/main/TraktVIP.remote.sgmodule
+```
+
+腳本會從 GitHub raw 下載並自動快取(`script-update-interval` 預設 86400 秒),不必手動放任何檔案。
+
+### 安裝(本地版)
+
+`.js` 必須放在 **Surge 的 profile 目錄**,和 `Surge.conf` 同一層。iOS 上是「檔案」App → `我的 iPhone/Surge/`,**不要**建子目錄:
 
 ```
 我的 iPhone/Surge/
@@ -49,27 +108,59 @@ iOS 上是「檔案」App → `我的 iPhone/Surge/`,**不要**放進子目錄�
 └── TraktVIP.sgmodule
 ```
 
-`script-path` 的相對路徑是相對 **profile 目錄**解析,不是相對模組檔案。放錯地方會靜默失敗。
+然後 Surge →「模組」→「從檔案安裝」→ 選 `TraktVIP.sgmodule`,確認開關是**開**的。
 
-### 2. 安裝模組
+> `script-path` 的相對路徑是相對 **profile 目錄**解析,不是相對模組檔案。放錯地方會靜默失敗,不報錯。
 
-Surge →「模組」→ 右上 `+` →「從檔案安裝」→ 選 `TraktVIP.sgmodule` → 確認開關是**開**的。
+### 設定 MITM
 
-### 3. 開啟 MITM
+1. Surge 主頁 → MITM → 開啟
+2. 憑證 → 生成並安裝 CA → iOS `設定 → 一般 → VPN 與裝置管理` 安裝描述檔
+3. iOS `設定 → 一般 → 關於本機 → 憑證信任設定` → 打開 Surge CA
+4. `hostname` 由模組用 `%APPEND%` 追加 `apiz.trakt.tv, app.trakt.tv`,不需手動填
 
-- Surge 主頁 → MITM → 開啟
-- 憑證 → 生成並安裝 CA → iOS `設定 → 一般 → VPN 與裝置管理` 安裝描述檔
-- iOS `設定 → 一般 → 關於本機 → 憑證信任設定` → 打開 Surge CA
-- `hostname` 已由模組用 `%APPEND%` 追加 `apiz.trakt.tv, app.trakt.tv`
+### 沒生效時先查這兩件事
 
-伺服器會回 `alt-svc: h3=":443"`,app 可能走 HTTP/3,而 QUIC 不吃 MITM,所以模組帶了一條
-`PROTOCOL,QUIC` 的 REJECT rule 把它壓回 TCP。
+**一、`max-size` 是不是 0**
+
+> If the response body exceeds this limit, Surge falls back to **passthrough mode: the script is skipped**.
+
+`max-size=0` 等於「最多只收 0 bytes」,任何有 body 的回應都會被跳過。本專案一律用 `max-size=-1`(無限制)。
+
+**二、`script-path` 放對位置了嗎**
+
+相對路徑對 profile 目錄解析。用遠端版就沒這個問題。
+
+想確認 script 有沒有真的執行,在 script 行加 `debug=true`,Surge 會把 `console.log()` 輸出到請求的「備註」欄。
 
 ---
 
-## 改了什麼
+## Project Structure
 
-`/users/settings` 共 19 個欄位:
+```
+.
+├── TraktVIP.sgmodule          # 本地版:需把 js 放進 profile 目錄
+├── TraktVIP.remote.sgmodule   # 遠端版:script-path 指向 raw.githubusercontent.com
+├── trakt-vip.js               # 主腳本:改寫 apiz.trakt.tv 的 JSON
+├── aasa.js                    # app.trakt.tv 的 AASA 改寫(側載登入用,可選)
+├── tools/
+│   └── replay.js              # 用 HAR 離線回放腳本
+├── README.md
+└── LICENSE
+```
+
+---
+
+## Key Features
+
+- **VIP 狀態全開**:`user.vip`、`vip_ep`、`vip_og` → `true`,`vip_years` → 10,`vip_veteran_*` 補成 `legend` / tier 10
+- **廣告關閉**:`account.display_ads` → `false`
+- **用量上限拉高**:9 組 `limits` 全部放大(list 8 → 500、watchlist / collection / notes 的 item_count → 100000 …)
+- **Watch Now 來源解鎖**:`/younify/connections` 10 個串流來源的 `vip` 全部 → `true`
+- **收據驗證一律成功**:`/vip/apple/*/verify` 直接回 `{"success":true,"vip":true}`,避免驗證失敗把狀態打回 false
+- **upsell 畫面不再擋**:VIP 徽章與額度顯示正確後,升級提示自然不出現
+
+### 改寫欄位(`/users/settings`,共 19 個)
 
 | 欄位 | 前 | 後 |
 |---|---|---|
@@ -93,10 +184,6 @@ Surge →「模組」→ 右上 `+` →「從檔案安裝」→ 選 `TraktVIP.sg
 | `limits.streaming.connection_count` | 1 | 10 |
 | `limits.recommendations.item_count` | 100 | 1000 |
 
-`/younify/connections`:10 個串流來源的 `vip` 全部 `false` → `true`。
-
-`/vip/apple/*/verify`:`{"success":true,"vip":true}`。
-
 ### 開關
 
 `trakt-vip.js` 頂端:
@@ -111,98 +198,99 @@ var CFG = {
 };
 ```
 
-`LIMITS` 與 `VETERAN` 兩個物件可直接改目標值。
+目標值在 `LIMITS` 與 `VETERAN` 兩個物件裡,直接改數字即可。
+
+### 邊界
+
+**客戶端 gate 全開**:VIP 徽章、廣告、額度顯示、Watch Now 各來源、upsell 畫面。
+
+**伺服器強制的改不到**:真的建第 9 個 list、寫入超過免費額度,Trakt 後端仍會回 403/422。這一層只有真正持有 VIP token 才會消失。
 
 ---
 
-## script 觸發範圍
+## Development Workflow
 
-刻意收窄,避免 iOS NE 記憶體被大 body 撐爆(`/watchnow/sources` 有 950 KB):
+1. **改邏輯** → 編輯 `trakt-vip.js`(只動 `CFG` / `LIMITS` / `VETERAN` 通常就夠)
+2. **離線驗證** → `node tools/replay.js capture.har`,看欄位 diff(見下一節)
+3. **上機驗證** → 把 script 行暫時加上 `debug=true`,Surge 會從磁碟重載並把 `console.log()` 寫進請求備註
+4. **抓 HAR 對照** → Surge → 請求列表 → 匯出 HAR,再跑一次 `replay.js`
+5. **收尾** → 移除 `debug=true` 與所有 `console.log()`,提交
+
+改 pattern 時記得同步 `TraktVIP.sgmodule` 與 `TraktVIP.remote.sgmodule` 兩份(`replay.js` 會直接從模組讀 pattern,所以模組改了測試自動跟上)。
+
+### Branching
+
+單人專案,`main` 直接提交。改動較大時開 `feat/<name>`,驗證過再合。
+
+---
+
+## Coding Standards
+
+- **只用 ES5 語法**:`var`、`function`、字串拼接。不用 `let` / `const` / 箭頭函式 / template literal / 解構,Surge 的 JSC 引擎與舊版 WebView 不保證支援。
+- **一定要呼叫 `$done()`**:沒改動就 `$done({})` 原樣放行;改了就 `$done({ body: JSON.stringify(obj) })`。
+- **`$done({body})` 只在 `requires-body=true` 時有效**,否則 Surge 會斷開連線。
+- **解析失敗就放行**:`JSON.parse` 包 try/catch,失敗 `$done({})`,不要讓非 JSON 回應被吃掉。
+- **pattern 收窄**:`/watchnow/sources` 有 950 KB,大 body 進腳本會撐爆 iOS NE 記憶體,刻意不抓。Surge 每個回應只跑第一個命中的 script。
+- **正式版不含日誌**:`console.log` 只在除錯時加,配合 `debug=true`,提交前清掉。
+- **改動最小化**:只動已知欄位,不做通用「把所有 `vip` 都改 true」以外的推測性改寫;`walk()` 的白名單(`vip`、`vip_ep`、`vip_og`、`vipEp`、`vipOg`、`isVIP`、`isVip`、`hasVIP`)不要隨意擴張。
+
+---
+
+## Testing
+
+`tools/replay.js` 把 HAR 裡的真實回應餵給腳本,直接印出被改的欄位。pattern 從模組檔案讀取,所以測的和跑的是同一份設定。
+
+```bash
+node tools/replay.js capture.har
+node tools/replay.js capture.har --verbose        # 連 console.log 一起印
+node tools/replay.js capture.har --module TraktVIP.remote.sgmodule
+```
+
+實測輸出:
 
 ```
-^https?://apiz\.trakt\.tv/users/settings
-^https?://apiz\.trakt\.tv/younify/connections
-^https?://apiz\.trakt\.tv/vip/apple/
-^https?://apiz\.trakt\.tv/(v3/)?users/me(\?|$|/usage)
-^https?://app\.trakt\.tv/\.well-known/apple-app-site-association
+OK    https://apiz.trakt.tv/users/settings?extended=browsing,sharing  -> 19 field(s)  [TraktSettings]
+        .user.vip: false -> true
+        .user.vip_ep: false -> true
+        .user.vip_og: false -> true
+        .user.vip_years: 0 -> 10
+        .user.vip_veteran_since: null -> "2015-01-01T00:00:00.000Z"
+        .user.vip_veteran_years: null -> 10
+        .user.vip_veteran_tier: null -> 10
+        .user.vip_veteran_title: null -> "legend"
+        .account.display_ads: true -> false
+        .limits.list.count: 8 -> 500
+        ...
+OK    https://apiz.trakt.tv/younify/connections  -> 10 field(s)  [TraktYounify]
+        [0].vip: false -> true
+        ...
+        [9].vip: false -> true
+
+summary: entries=31 matched=2 rewritten=2 skipped=0 errors=0
 ```
 
-Surge 每個回應只會跑**第一個**命中的 `http-response` script,模組的 script 會插在列表最前面。
+它同時模擬 Surge 的 skip 行為(`max-size` 超限 → `SKIP`),所以「腳本沒跑」和「跑了但沒改到」在輸出上分得開:
 
----
-
-## 疑難排解
-
-### 腳本完全沒生效?
-
-先比對 `/users/settings` 的回應是不是 `"vip": false`。若是,代表 script 根本沒被執行。最常見兩個原因:
-
-**1. `max-size=0`**
-
-> If the response body exceeds this limit, Surge falls back to **passthrough mode: the script is skipped** ... A value of `-1` removes the limit.
-
-`max-size=0` 等於「最多只收 0 bytes」,任何有 body 的回應都會被跳過。本模組用 `max-size=-1`。
-
-**2. `script-path` 放錯位置**
-
-相對路徑是相對 **profile 目錄**,不是模組檔案所在目錄。
-
-### 想確認 script 有沒有跑
-
-在 script 行加上 `debug=true`,Surge 會把 `console.log()` 輸出到**請求的「備註」欄**:
-
-```
-TraktSettings = type=http-response,pattern=...,requires-body=true,max-size=-1,script-path=trakt-vip.js,debug=true
-```
-
-然後在 script 裡加一行 `console.log("[TraktVIP] enter " + url);`。
-
----
-
-## `aasa.js`(可選)
-
-改寫 `app.trakt.tv/.well-known/apple-app-site-association`,讓側載後的 app 也能通過
-`ASWebAuthenticationSession` 的 HTTPS callback 關聯檢查:
-
-> Application with identifier tv.trakt.trakt is not associated with domain app.trakt.tv.
-> Using HTTPS callbacks requires Associated Domains using the 'webcredentials' service type.
-
-只有在 app 仍帶 `com.apple.developer.associated-domains` entitlements 時才有意義。
-**已經登入過的話不需要這條**,可以從模組裡刪掉對應的 `[Script]` 行。
-
----
-
-## 限制
-
-**客戶端 gate 全開**:VIP 徽章、廣告關閉、額度顯示、Watch Now 各來源的 VIP 解鎖、upsell 畫面不再擋。
-
-**伺服器強制的改不到**:真的去建第 9 個 list、寫入超過免費額度,Trakt 後端仍會回 403/422。
-這類只有真正持有 VIP 的 token 才會消失。
-
----
-
-## 檔案
-
-| 檔案 | 說明 |
+| 輸出 | 含義 |
 |---|---|
-| `TraktVIP.sgmodule` | 模組本體:QUIC 阻擋 + 5 條 script + MITM hostname |
-| `trakt-vip.js` | 改寫 `apiz.trakt.tv` 的 JSON 回應 |
-| `aasa.js` | 改寫 `app.trakt.tv` 的 AASA(可選) |
+| 沒有 `OK` / `SKIP` / `pass` 行 | pattern 沒命中 |
+| `SKIP … (body > max-size=N)` | 被 `max-size` 擋掉 |
+| `OK … -> 0 field(s)` | 跑到了,但沒有欄位需要改 |
+| `ERR …` | 腳本拋錯,看訊息 |
 
-## 授權
-
-MIT
+需要 Node.js 18+(只用內建 `fs` / `path` / `vm`,無外部依賴)。
 
 ---
 
-## 懶人安裝(遠端版)
+## Contributing
 
-`TraktVIP.remote.sgmodule` 把 `script-path` 指向 GitHub raw URL,不必手動放 js 檔。
-Surge →「模組」→ 右上 `+` →「從 URL 安裝」,貼上:
+- 抓 HAR 後**先刪掉 `Authorization: Bearer …` 與 `trakt-api-key`** 再貼到 issue / PR,裡面是完整帳號憑證。
+- 改 pattern 或欄位時,附一份去敏感化的 HAR 片段,並在 PR 描述裡貼 `replay.js` 的輸出。
+- 新增端點改寫要有真實回應樣本佐證,不要憑欄位名猜。
+- `aasa.js` 只對「側載且仍保有 `com.apple.developer.associated-domains` entitlements」的 app 有意義;已正常登入的裝置不需要,可以從模組刪掉對應的 `[Script]` 行。
 
-```
-https://raw.githubusercontent.com/zoeee1125/trakt-vip-surge/main/TraktVIP.remote.sgmodule
-```
+---
 
-遠端腳本會被下載並自動快取(`script-update-interval` 預設 86400 秒)。
-改動 `trakt-vip.js` 後想立刻生效,重新整理模組即可。
+## License
+
+[MIT](LICENSE) © 2026 zoeee1125

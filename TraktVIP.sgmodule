@@ -1,0 +1,21 @@
+#!name=Trakt VIP Unlock
+#!desc=MITM 改寫 apiz.trakt.tv 回應:user.vip / vip_ep / vip_og 改 true、vip_years 補 10、vip_veteran_* 補 legend、account.display_ads 關閉、limits 全部額度拉高、/younify/connections 每個來源的 vip 改 true、/vip/apple/*/verify 一律回成功。另含 app.trakt.tv 的 AASA 改寫(側載登入用,可選)。
+#!system=ios
+#!author=YG
+#!homepage=https://github.com/zoeee1125/trakt-vip-surge
+#!category=Trakt
+
+[Rule]
+# QUIC 不吃 MITM,直接擋掉讓它回落 HTTPS/TCP
+AND,((PROTOCOL,QUIC),(DOMAIN-SUFFIX,trakt.tv)),REJECT
+
+[Script]
+# script-path 的相對路徑是對「profile 目錄」解析,js 檔要和 Surge.conf 放同一層
+TraktSettings = type=http-response,pattern=^https?://apiz\.trakt\.tv/users/settings,requires-body=true,max-size=-1,script-path=trakt-vip.js,timeout=30
+TraktYounify  = type=http-response,pattern=^https?://apiz\.trakt\.tv/younify/connections,requires-body=true,max-size=-1,script-path=trakt-vip.js,timeout=30
+TraktVerify   = type=http-response,pattern=^https?://apiz\.trakt\.tv/vip/apple/,requires-body=true,max-size=-1,script-path=trakt-vip.js,timeout=30
+TraktMe       = type=http-response,pattern=^https?://apiz\.trakt\.tv/(v3/)?users/me(\?|$|/usage),requires-body=true,max-size=-1,script-path=trakt-vip.js,timeout=30
+TraktAASA     = type=http-response,pattern=^https?://app\.trakt\.tv/\.well-known/apple-app-site-association,requires-body=true,max-size=-1,script-path=aasa.js,timeout=30
+
+[MITM]
+hostname = %APPEND% apiz.trakt.tv, app.trakt.tv

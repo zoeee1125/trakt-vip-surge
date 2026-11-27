@@ -192,3 +192,17 @@ TraktSettings = type=http-response,pattern=...,requires-body=true,max-size=-1,sc
 ## 授權
 
 MIT
+
+---
+
+## 懶人安裝(遠端版)
+
+`TraktVIP.remote.sgmodule` 把 `script-path` 指向 GitHub raw URL,不必手動放 js 檔。
+Surge →「模組」→ 右上 `+` →「從 URL 安裝」,貼上:
+
+```
+https://raw.githubusercontent.com/zoeee1125/trakt-vip-surge/main/TraktVIP.remote.sgmodule
+```
+
+遠端腳本會被下載並自動快取(`script-update-interval` 預設 86400 秒)。
+改動 `trakt-vip.js` 後想立刻生效,重新整理模組即可。

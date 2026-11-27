@@ -1,0 +1,20 @@
+#!name=Trakt VIP Unlock (Remote)
+#!desc=遠端版:直接從 GitHub 抓腳本,不用手動放 js 檔。Surge →「模組」→ 從 URL 安裝即可。
+#!system=ios
+#!author=YG
+#!homepage=https://github.com/zoeee1125/trakt-vip-surge
+#!category=Trakt
+
+[Rule]
+# QUIC 不吃 MITM,直接擋掉讓它回落 HTTPS/TCP
+AND,((PROTOCOL,QUIC),(DOMAIN-SUFFIX,trakt.tv)),REJECT
+
+[Script]
+TraktSettings = type=http-response,pattern=^https?://apiz\.trakt\.tv/users/settings,requires-body=true,max-size=-1,script-path=https://raw.githubusercontent.com/zoeee1125/trakt-vip-surge/main/trakt-vip.js,timeout=30
+TraktYounify  = type=http-response,pattern=^https?://apiz\.trakt\.tv/younify/connections,requires-body=true,max-size=-1,script-path=https://raw.githubusercontent.com/zoeee1125/trakt-vip-surge/main/trakt-vip.js,timeout=30
+TraktVerify   = type=http-response,pattern=^https?://apiz\.trakt\.tv/vip/apple/,requires-body=true,max-size=-1,script-path=https://raw.githubusercontent.com/zoeee1125/trakt-vip-surge/main/trakt-vip.js,timeout=30
+TraktMe       = type=http-response,pattern=^https?://apiz\.trakt\.tv/(v3/)?users/me(\?|$|/usage),requires-body=true,max-size=-1,script-path=https://raw.githubusercontent.com/zoeee1125/trakt-vip-surge/main/trakt-vip.js,timeout=30
+TraktAASA     = type=http-response,pattern=^https?://app\.trakt\.tv/\.well-known/apple-app-site-association,requires-body=true,max-size=-1,script-path=https://raw.githubusercontent.com/zoeee1125/trakt-vip-surge/main/aasa.js,timeout=30
+
+[MITM]
+hostname = %APPEND% apiz.trakt.tv, app.trakt.tv

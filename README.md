@@ -86,31 +86,15 @@ AND,((PROTOCOL,QUIC),(DOMAIN-SUFFIX,trakt.tv)),REJECT
 - Trakt for iOS 3.15 已登入
 - Surge CA 憑證已安裝並在「憑證信任設定」中開啟
 
-### 安裝(遠端版,推薦)
+### 安裝
 
 Surge →「模組」→ 右上 `+` →「從 URL 安裝」:
 
 ```
-https://raw.githubusercontent.com/zoeee1125/trakt-vip-surge/main/TraktVIP.remote.sgmodule
+https://raw.githubusercontent.com/zoeee1125/trakt-vip-surge/main/TraktVIP.sgmodule
 ```
 
-腳本會從 GitHub raw 下載並自動快取(`script-update-interval` 預設 86400 秒),不必手動放任何檔案。
-
-### 安裝(本地版)
-
-`.js` 必須放在 **Surge 的 profile 目錄**,和 `Surge.conf` 同一層。iOS 上是「檔案」App → `我的 iPhone/Surge/`,**不要**建子目錄:
-
-```
-我的 iPhone/Surge/
-├── Surge.conf
-├── trakt-vip.js
-├── aasa.js
-└── TraktVIP.sgmodule
-```
-
-然後 Surge →「模組」→「從檔案安裝」→ 選 `TraktVIP.sgmodule`,確認開關是**開**的。
-
-> `script-path` 的相對路徑是相對 **profile 目錄**解析,不是相對模組檔案。放錯地方會靜默失敗,不報錯。
+裝好後確認模組開關是**開**的。腳本 `trakt-vip.js` / `aasa.js` 也由模組直接從 GitHub raw 下載(`script-update-interval` 預設 86400 秒),手機上不需要放任何檔案;之後我改動腳本,你這邊自動跟上,不必重裝模組。
 
 ### 設定 MITM
 
@@ -127,9 +111,9 @@ https://raw.githubusercontent.com/zoeee1125/trakt-vip-surge/main/TraktVIP.remote
 
 `max-size=0` 等於「最多只收 0 bytes」,任何有 body 的回應都會被跳過。本專案一律用 `max-size=-1`(無限制)。
 
-**二、`script-path` 放對位置了嗎**
+**二、MITM 的 hostname 有含 `apiz.trakt.tv` 嗎**
 
-相對路徑對 profile 目錄解析。用遠端版就沒這個問題。
+模組用 `%APPEND%` 追加,但如果你的 profile 自己有寫死 `hostname =`,Surge 以 profile 那行為準。到 MITM 頁面確認列表裡有 `apiz.trakt.tv` 與 `app.trakt.tv`。
 
 想確認 script 有沒有真的執行,在 script 行加 `debug=true`,Surge 會把 `console.log()` 輸出到請求的「備註」欄。
 
@@ -139,8 +123,7 @@ https://raw.githubusercontent.com/zoeee1125/trakt-vip-surge/main/TraktVIP.remote
 
 ```
 .
-├── TraktVIP.sgmodule          # 本地版:需把 js 放進 profile 目錄
-├── TraktVIP.remote.sgmodule   # 遠端版:script-path 指向 raw.githubusercontent.com
+├── TraktVIP.sgmodule          # 唯一模組;script-path 指向 raw.githubusercontent.com
 ├── trakt-vip.js               # 主腳本:改寫 apiz.trakt.tv 的 JSON
 ├── aasa.js                    # app.trakt.tv 的 AASA 改寫(側載登入用,可選)
 ├── tools/
@@ -216,7 +199,7 @@ var CFG = {
 4. **抓 HAR 對照** → Surge → 請求列表 → 匯出 HAR,再跑一次 `replay.js`
 5. **收尾** → 移除 `debug=true` 與所有 `console.log()`,提交
 
-改 pattern 時記得同步 `TraktVIP.sgmodule` 與 `TraktVIP.remote.sgmodule` 兩份(`replay.js` 會直接從模組讀 pattern,所以模組改了測試自動跟上)。
+`replay.js` 直接從 `TraktVIP.sgmodule` 讀 pattern,所以改完模組不用另外維護測試設定。
 
 ### Branching
 
@@ -243,7 +226,7 @@ var CFG = {
 ```bash
 node tools/replay.js capture.har
 node tools/replay.js capture.har --verbose        # 連 console.log 一起印
-node tools/replay.js capture.har --module TraktVIP.remote.sgmodule
+node tools/replay.js capture.har --module TraktVIP.sgmodule
 ```
 
 實測輸出:

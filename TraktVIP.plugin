@@ -1,0 +1,21 @@
+#!name=Trakt VIP Unlock
+#!desc=Trakt iOS (apiz.trakt.tv) VIP unlock for Loon — MITM http-response scripts. Unlocks VIP flags, disables ads, raises usage limits, unlocks watch-now sources, and fixes AASA for sideloaded logins. Same scripts as the Surge module.
+#!author=YG
+#!homepage=https://github.com/zoeee1125/trakt-vip-surge
+#!system=iOS
+#!loon_version=3.5.1(983)
+#!tag=Trakt
+
+[Rule]
+# QUIC 不吃 MITM，直接擋掉讓它回落 HTTPS/TCP
+AND,((PROTOCOL,QUIC),(DOMAIN-SUFFIX,trakt.tv)),REJECT-NO-DROP
+
+[Script]
+response if ${url} ~= /^https?:\/\/apiz\.trakt\.tv\/users\/settings/ then script("https://raw.githubusercontent.com/zoeee1125/trakt-vip-surge/main/trakt-vip.js") with tag="TraktSettings", timeout=30, requires_body=true
+response if ${url} ~= /^https?:\/\/apiz\.trakt\.tv\/younify\/connections/ then script("https://raw.githubusercontent.com/zoeee1125/trakt-vip-surge/main/trakt-vip.js") with tag="TraktYounify", timeout=30, requires_body=true
+response if ${url} ~= /^https?:\/\/apiz\.trakt\.tv\/vip\/apple\// then script("https://raw.githubusercontent.com/zoeee1125/trakt-vip-surge/main/trakt-vip.js") with tag="TraktVerify", timeout=30, requires_body=true
+response if ${url} ~= /^https?:\/\/apiz\.trakt\.tv\/(v3\/)?users\/me(\?|$|\/usage)/ then script("https://raw.githubusercontent.com/zoeee1125/trakt-vip-surge/main/trakt-vip.js") with tag="TraktMe", timeout=30, requires_body=true
+response if ${url} ~= /^https?:\/\/app\.trakt\.tv\/\.well-known\/apple-app-site-association/ then script("https://raw.githubusercontent.com/zoeee1125/trakt-vip-surge/main/aasa.js") with tag="TraktAASA", timeout=30, requires_body=true
+
+[Mitm]
+hostname = apiz.trakt.tv, app.trakt.tv

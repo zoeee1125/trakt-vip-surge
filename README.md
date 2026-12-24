@@ -1,11 +1,12 @@
-# Trakt VIP Unlock for Surge
+# Trakt VIP Unlock for Surge / Loon
 
 ![Surge iOS](https://img.shields.io/badge/Surge-iOS%205.x-blue)
+![Loon](https://img.shields.io/badge/Loon-3.5.1%2B-blue)
 ![Trakt iOS](https://img.shields.io/badge/Trakt%20iOS-3.15-red)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platform](https://img.shields.io/badge/platform-iOS%20%7C%20iPadOS-lightgrey)
 
-用 Surge 的 MITM `http-response` script,在資料層改寫 Trakt iOS 的 API 回應,打開 VIP 狀態、關閉廣告、拉高用量上限、解鎖 Watch Now 串流來源。
+用 Surge 或 Loon 的 MITM `http-response` script,在資料層改寫 Trakt iOS 的 API 回應,打開 VIP 狀態、關閉廣告、拉高用量上限、解鎖 Watch Now 串流來源。兩個平台共用同一份腳本（`trakt-vip.js`、`aasa.js`）。
 
 | | |
 |---|---|
@@ -96,6 +97,19 @@ https://raw.githubusercontent.com/zoeee1125/trakt-vip-surge/main/TraktVIP.sgmodu
 
 裝好後確認模組開關是**開**的。腳本 `trakt-vip.js` / `aasa.js` 也由模組直接從 GitHub raw 下載(`script-update-interval` 預設 86400 秒),手機上不需要放任何檔案;之後我改動腳本,你這邊自動跟上,不必重裝模組。
 
+### Loon
+
+1. 在 Loon 啟用 MitM 並信任 Loon 的憑證;插件會把 `apiz.trakt.tv`、`app.trakt.tv` 加入 MitM 主機名稱。
+2. Loon → **插件** → 右上 `+` → 貼上網址:
+
+   ```text
+   https://raw.githubusercontent.com/zoeee1125/trakt-vip-surge/main/TraktVIP.plugin
+   ```
+
+3. 確認插件開關是**開**的。用的是同一份 `trakt-vip.js` / `aasa.js`,改寫邏輯與 Surge 版完全相同。
+
+與 Surge 版的語法差異、每個選擇的依據,以及尚未在真機驗證的事項,見 [docs/loon.md](docs/loon.md)。
+
 ### 設定 MITM
 
 1. Surge 主頁 → MITM → 開啟
@@ -123,9 +137,12 @@ https://raw.githubusercontent.com/zoeee1125/trakt-vip-surge/main/TraktVIP.sgmodu
 
 ```
 .
-├── TraktVIP.sgmodule          # 唯一模組;script-path 指向 raw.githubusercontent.com
-├── trakt-vip.js               # 主腳本:改寫 apiz.trakt.tv 的 JSON
-├── aasa.js                    # app.trakt.tv 的 AASA 改寫(側載登入用,可選)
+├── TraktVIP.sgmodule          # Surge 模組;script-path 指向 raw.githubusercontent.com
+├── TraktVIP.plugin            # Loon 插件;與 Surge 模組共用同一份腳本
+├── trakt-vip.js               # 主腳本:改寫 apiz.trakt.tv 的 JSON(Surge / Loon 共用)
+├── aasa.js                    # app.trakt.tv 的 AASA 改寫(側載登入用,可選;Surge / Loon 共用)
+├── docs/
+│   └── loon.md                # Loon 版與 Surge 版的差異、依據、尚未驗證事項
 ├── tools/
 │   └── replay.js              # 用 HAR 離線回放腳本
 ├── README.md
